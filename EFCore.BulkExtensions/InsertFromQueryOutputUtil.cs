@@ -25,7 +25,8 @@ namespace EFCore.BulkExtensions;
 /// table because <c>OUTPUT INTO</c> cannot target a table with triggers or on either side of a foreign key.
 /// Every value taken from the source row is projected into its own member of a generated row type, named <c>C0</c>, <c>C1</c>, ..., because EF Core
 /// names the columns of a projection after its members and renames members that collide (<c>[t]</c>, <c>[t0]</c>), which a projection into the
-/// target type and the output type together would do.
+/// target type and the output type together would do. A property assigned <see cref="InsertFromQueryFunctions.NewId"/> is written as <c>NEWID()</c>:
+/// in the <c>MERGE</c>'s <c>VALUES</c> for the target, in the last <c>INSERT</c>'s <c>SELECT</c> for the output.
 /// </remarks>
 internal static class InsertFromQueryOutputUtil
 {
@@ -93,6 +94,13 @@ internal static class InsertFromQueryOutputUtil
         {
             var value = assignment.Expression;
             insertColumns.Add(column);
+            if (InsertFromQueryUtil.IsNewId(value))
+            {
+                insertValues.Add(InsertFromQueryUtil.NewIdSql(target, property));
+                continue;
+            }
+
+            InsertFromQueryUtil.RefuseNestedNewId(value);
             if (InsertFromQueryUtil.IsEvaluatedOnClient(value, sourceParameter, evaluatableExpressionFilter, context.Model))
             {
                 insertValues.Add(Parameter(property, value));
@@ -113,6 +121,14 @@ internal static class InsertFromQueryOutputUtil
         foreach (var (property, column, assignment) in output.Assignments(outputSelector.Body, dbServer, "outputSelector"))
         {
             var value = assignment.Expression;
+            if (InsertFromQueryUtil.IsNewId(value))
+            {
+                copiedColumns.Add(column);
+                copiedValues.Add(InsertFromQueryUtil.NewIdSql(output, property));
+                continue;
+            }
+
+            InsertFromQueryUtil.RefuseNestedNewId(value);
             if (ParameterFinder.Uses(value, outputTargetParameter))
             {
                 if (ParameterFinder.Uses(value, outputSourceParameter) || InsertedColumn(target, value, outputTargetParameter) is not { } insertedColumn)
@@ -144,6 +160,7 @@ internal static class InsertFromQueryOutputUtil
         if (outputColumns.Count == 0)
             throw new NotSupportedException("At least one of the output selector's values must come from the inserted row or the query's row.");
 
+        InsertFromQueryUtil.RefuseNestedNewId(source.Expression);
         if (InsertFromQueryUtil.EndsWithOrdering(source.Expression))
             throw new NotSupportedException("InsertFromQuery does not keep the query's order; remove the OrderBy/ThenBy, or limit it with Take or Skip.");
 

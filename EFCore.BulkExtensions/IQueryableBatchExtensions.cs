@@ -135,6 +135,8 @@ public static class IQueryableBatchExtensions
     /// Maps a row of <paramref name="source"/> to the inserted row with an object initializer, like
     /// <c>g => new Total { TenantId = tenantId, Amount = g.Sum(x => x.Amount) }</c>. Only the assigned properties are inserted;
     /// the others get their column's default. Values that do not depend on the row are sent once as parameters; the others must translate to SQL.
+    /// Properties assigned values that translate to the same SQL share one value per row, <c>Guid.NewGuid()</c> too; a property assigned
+    /// <see cref="InsertFromQueryFunctions.NewId"/> gets a new id of its own on every row.
     /// </param>
     /// <returns>The number of rows inserted.</returns>
     /// <remarks>

@@ -34,6 +34,8 @@ public class InsertPerformanceContext : DbContext
     public DbSet<QueryTotal> QueryTotals { get; set; } = null!;
     public DbSet<QueryTotalAudit> QueryTotalAudits { get; set; } = null!;
     public DbSet<QueryTotalSource> QueryTotalSources { get; set; } = null!;
+    public DbSet<QueryTransDetail> QueryTransDetails { get; set; } = null!;
+    public DbSet<QueryTransDetailLog> QueryTransDetailLogs { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -68,6 +70,7 @@ public class InsertPerformanceContext : DbContext
         modelBuilder.Entity<QueryDetail>().Property(a => a.Price).HasConversion(a => (long)(a * 100), a => a / 100m); // stored as cents
         modelBuilder.Entity<QueryTotalSource>().HasOne<QueryTotal>().WithMany().HasForeignKey(a => a.TotalId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<QueryTotalSource>().Property(a => a.Kind).HasConversion<string>().HasMaxLength(20).HasDefaultValue(ReaderStatus.None);
+        modelBuilder.Entity<QueryTransDetail>().Property(a => a.ExternalId).HasConversion<string>().HasMaxLength(36);
     }
 }
 
@@ -331,4 +334,30 @@ public class QueryTotalSource
     public string? Note { get; set; }
 
     public ReaderStatus Kind { get; set; }
+}
+
+/// <summary>A transaction row with three ids of its own, where a row whose parent id equals its own id would count as its own child.</summary>
+public class QueryTransDetail
+{
+    [Key]
+    public Guid PkId { get; set; }
+
+    public Guid TransId { get; set; }
+    public Guid? ParentTransId { get; set; }
+    public long DetailId { get; set; }
+
+    [Column(TypeName = "decimal(18,2)")]
+    public decimal Amount { get; set; }
+
+    /// <summary>Stored as text, through a value converter.</summary>
+    public Guid? ExternalId { get; set; }
+}
+
+/// <summary>The output of InsertFromQuery into <see cref="QueryTransDetail"/>: which row was inserted, with an id of the log row's own.</summary>
+public class QueryTransDetailLog
+{
+    public int Id { get; set; }
+    public Guid LogId { get; set; }
+    public Guid TransDetailId { get; set; }
+    public long DetailId { get; set; }
 }

@@ -5,6 +5,7 @@ using System.Data;
 using System.Data.Common;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Reflection;
 using EFCore.BulkExtensions.SqlAdapters;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,8 @@ namespace EFCore.BulkExtensions;
 /// and sent as parameters typed by the target property's mapping. The others become a projection of the source query that EF Core
 /// translates, which must translate to SQL entirely. EF Core names each of that projection's columns after its member, so the
 /// INSERT selects them by name, and a column EF Core did not produce fails the statement rather than shifting values.
+/// A property assigned <see cref="InsertFromQueryFunctions.NewId"/> is left out of the projection and inserted as <c>NEWID()</c>, which SQL Server
+/// computes for every row and every use, so it never shares a value with another property.
 /// </remarks>
 internal static class InsertFromQueryUtil
 {
@@ -62,6 +65,13 @@ internal static class InsertFromQueryUtil
         {
             insertColumns.Add(column);
 
+            if (IsNewId(assignment.Expression))
+            {
+                selectValues.Add(NewIdSql(target, property));
+                continue;
+            }
+
+            RefuseNestedNewId(assignment.Expression);
             if (IsEvaluatedOnClient(assignment.Expression, parameter, evaluatableExpressionFilter, context.Model))
             {
                 var parameterName = ParameterNamePrefix + parameters.Count;
@@ -77,7 +87,8 @@ internal static class InsertFromQueryUtil
                     "would be inserted without the target's conversion. Assign it a value that does not depend on the query, or insert these rows another way.");
             }
 
-            // EF Core projects an SQL expression once, under the first member's name, so equal values share that column.
+            // EF Core projects an SQL expression once, under the first member's name, so equal values share that column
+            // (Guid.NewGuid() too: properties assigned it share one value per row, where NewId() gives each its own).
             // A value that does not match here but still translates to the same SQL makes SQL Server reject the statement
             // (invalid column name) before it writes anything.
             var canonical = SameSqlCanonicalizer.Canonicalize(assignment.Expression);
@@ -94,6 +105,7 @@ internal static class InsertFromQueryUtil
         if (serverBindings.Count == 0)
             throw new NotSupportedException("At least one of the selector's values must come from the query.");
 
+        RefuseNestedNewId(source.Expression);
         if (EndsWithOrdering(source.Expression))
         {
             throw new NotSupportedException("InsertFromQuery does not keep the query's order; remove the OrderBy/ThenBy, or limit it with Take or Skip.");
@@ -179,6 +191,62 @@ internal static class InsertFromQueryUtil
     }
 
     private static string Delimit(string identifier) => $"[{identifier.Replace("]", "]]")}]";
+
+    private static readonly MethodInfo NewIdMethod = typeof(InsertFromQueryFunctions).GetMethod(nameof(InsertFromQueryFunctions.NewId))!;
+
+    /// <summary>Whether the value is <see cref="InsertFromQueryFunctions.NewId"/> as it is, or made nullable.</summary>
+    internal static bool IsNewId(Expression value)
+    {
+        if (value is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert && Nullable.GetUnderlyingType(convert.Type) == convert.Operand.Type)
+        {
+            value = convert.Operand;
+        }
+
+        return value is MethodCallExpression call && call.Method == NewIdMethod;
+    }
+
+    /// <summary>The SQL of a property assigned <see cref="InsertFromQueryFunctions.NewId"/>: <c>NEWID()</c>, a new value for every row and every use.</summary>
+    internal static string NewIdSql(MappedTable table, IProperty property)
+    {
+        if (property.GetTypeMapping().Converter != null)
+        {
+            throw new NotSupportedException(
+                $"'{table.ClrType.Name}.{property.Name}' has a value converter, and {nameof(InsertFromQueryFunctions)}.{nameof(InsertFromQueryFunctions.NewId)}() " +
+                "is inserted as NEWID(), without the conversion. Assign it a value that does not depend on the row, or insert these rows another way.");
+        }
+
+        return "NEWID()";
+    }
+
+    /// <summary>Refuses <see cref="InsertFromQueryFunctions.NewId"/> anywhere but as the whole value of a selector's property, the only place it is written as SQL.</summary>
+    internal static void RefuseNestedNewId(Expression expression)
+    {
+        if (NewIdFinder.Contains(expression))
+        {
+            const string newId = nameof(InsertFromQueryFunctions) + "." + nameof(InsertFromQueryFunctions.NewId) + "()";
+            throw new NotSupportedException($"{newId} must be the whole value of a property in the selector, like 'Id = {newId}', not part of another value or of the query.");
+        }
+    }
+
+    private sealed class NewIdFinder : ExpressionVisitor
+    {
+        private bool _found;
+
+        public static bool Contains(Expression expression)
+        {
+            var finder = new NewIdFinder();
+            finder.Visit(expression);
+            return finder._found;
+        }
+
+        public override Expression? Visit(Expression? node) => _found ? node : base.Visit(node);
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            _found |= node.Method == NewIdMethod;
+            return base.VisitMethodCall(node);
+        }
+    }
 
     /// <summary>Operators after which EF Core keeps an ordering in the SQL.</summary>
     private static readonly HashSet<string> OrderPreservingMethods =

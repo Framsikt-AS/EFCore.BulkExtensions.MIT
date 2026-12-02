@@ -158,6 +158,24 @@ await context.StagedRows
   the caller's, behind a savepoint that a failure rolls back to (unless `XACT_ABORT ON` has doomed the caller's transaction).
   A distributed transaction allows no savepoint, so inside one the call fails before inserting anything.
 
+Values that translate to the same SQL come from one column of the query, so they are equal on every row. That includes `Guid.NewGuid()`:
+the properties assigned it share one new value per row. A property assigned `InsertFromQueryFunctions.NewId()` gets an id of its own instead,
+inserted as `NEWID()` for every property and every row:
+```C#
+await context.StagedRows
+    .Where(s => s.BatchId == batchId)
+    .InsertFromQueryAsync(s => new TransDetail
+    {
+        PkId = InsertFromQueryFunctions.NewId(),          // three different ids on every row
+        TransId = InsertFromQueryFunctions.NewId(),
+        ParentTransId = InsertFromQueryFunctions.NewId(),
+        // with Guid.NewGuid() for all three, each row would get one id in all three
+        Amount = s.Amount,
+    }, cancellationToken);
+```
+- `NewId()` works in both selectors (an output row can read the inserted row's id too), as the whole value of a `Guid` or `Guid?` property
+  without a value converter. Anywhere else, inside another value or the query, it is refused; called outside a selector, it throws.
+
 ## Performances
 Following are performances (in seconds)
 * For SQL Server (v. 2019):
