@@ -146,36 +146,59 @@ public static class IQueryableBatchExtensions
     /// </remarks>
     /// <exception cref="NotSupportedException">The provider is not SQL Server, or the selector or target type is not supported.</exception>
     public static int InsertFromQuery<TSource, TTarget>(this IQueryable<TSource> source, Expression<Func<TSource, TTarget>> selector) where TTarget : class
-    {
-        var (context, sql, parameters, rowCount) = InsertFromQueryUtil.GetSqlInsert(source, selector);
-        context.Database.ExecuteSqlRaw(sql, parameters);
-        return (int)rowCount.Value!;
-    }
+        => source.InsertFromQuery(selector, new InsertFromQueryOptions());
 
     /// <summary>
     /// Inserts a row into <typeparamref name="TTarget"/>'s table for every row of <paramref name="source"/>, on the server, with one
-    /// <c>INSERT INTO ... SELECT</c> statement. SQL Server only. See <see cref="InsertFromQuery{TSource, TTarget}"/>.
+    /// <c>INSERT INTO ... SELECT</c> statement. SQL Server only. See <see cref="InsertFromQuery{TSource, TTarget}(IQueryable{TSource}, Expression{Func{TSource, TTarget}})"/>.
     /// </summary>
     /// <returns>The number of rows inserted.</returns>
-    public static async Task<int> InsertFromQueryAsync<TSource, TTarget>(
+    public static Task<int> InsertFromQueryAsync<TSource, TTarget>(
         this IQueryable<TSource> source,
         Expression<Func<TSource, TTarget>> selector,
         CancellationToken cancellationToken = default
     )
         where TTarget : class
+        => source.InsertFromQueryAsync(selector, new InsertFromQueryOptions(), cancellationToken);
+
+    /// <summary>
+    /// Inserts a row into <typeparamref name="TTarget"/>'s table for every row of <paramref name="source"/>, as
+    /// <see cref="InsertFromQuery{TSource, TTarget}(IQueryable{TSource}, Expression{Func{TSource, TTarget}})"/> does, with <paramref name="options"/>.
+    /// </summary>
+    /// <returns>The number of rows inserted.</returns>
+    public static int InsertFromQuery<TSource, TTarget>(this IQueryable<TSource> source, Expression<Func<TSource, TTarget>> selector, InsertFromQueryOptions options)
+        where TTarget : class
     {
-        var (context, sql, parameters, rowCount) = InsertFromQueryUtil.GetSqlInsert(source, selector);
+        var (context, sql, parameters, rowCount) = InsertFromQueryUtil.GetSqlInsert(source, selector, options);
+        context.Database.ExecuteSqlRaw(sql, parameters);
+        return (int)rowCount.Value!;
+    }
+
+    /// <summary>
+    /// Inserts a row into <typeparamref name="TTarget"/>'s table for every row of <paramref name="source"/>, as
+    /// <see cref="InsertFromQuery{TSource, TTarget}(IQueryable{TSource}, Expression{Func{TSource, TTarget}})"/> does, with <paramref name="options"/>.
+    /// </summary>
+    /// <returns>The number of rows inserted.</returns>
+    public static async Task<int> InsertFromQueryAsync<TSource, TTarget>(
+        this IQueryable<TSource> source,
+        Expression<Func<TSource, TTarget>> selector,
+        InsertFromQueryOptions options,
+        CancellationToken cancellationToken = default
+    )
+        where TTarget : class
+    {
+        var (context, sql, parameters, rowCount) = InsertFromQueryUtil.GetSqlInsert(source, selector, options);
         await context.Database.ExecuteSqlRawAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
         return (int)rowCount.Value!;
     }
 
     /// <summary>
     /// Inserts a row into <typeparamref name="TTarget"/>'s table for every row of <paramref name="source"/>, as
-    /// <see cref="InsertFromQuery{TSource, TTarget}"/> does, and for every inserted row a row into <typeparamref name="TOutput"/>'s table,
+    /// <see cref="InsertFromQuery{TSource, TTarget}(IQueryable{TSource}, Expression{Func{TSource, TTarget}})"/> does, and for every inserted row a row into <typeparamref name="TOutput"/>'s table,
     /// on the server, in one batch. SQL Server only.
     /// </summary>
     /// <param name="source">The query whose rows are inserted.</param>
-    /// <param name="selector">Maps a row of <paramref name="source"/> to the inserted row, as for <see cref="InsertFromQuery{TSource, TTarget}"/>.</param>
+    /// <param name="selector">Maps a row of <paramref name="source"/> to the inserted row, as for <see cref="InsertFromQuery{TSource, TTarget}(IQueryable{TSource}, Expression{Func{TSource, TTarget}})"/>.</param>
     /// <param name="outputSelector">
     /// Maps a row of <paramref name="source"/> and the row inserted for it to an output row, with an object initializer, like
     /// <c>(x, inserted) => new Audit { ItemId = inserted.Id, SourceKey = x.Key }</c>. A value can be a property of the inserted row as it is
@@ -185,7 +208,7 @@ public static class IQueryableBatchExtensions
     /// <remarks>
     /// The rows are inserted with a <c>MERGE</c>, whose <c>OUTPUT</c> writes the output rows into a temp table, and an <c>INSERT</c> then copies them
     /// into <typeparamref name="TOutput"/>'s table, so its triggers fire and its foreign keys are checked. The limits of
-    /// <see cref="InsertFromQuery{TSource, TTarget}"/> apply to both entity types.
+    /// <see cref="InsertFromQuery{TSource, TTarget}(IQueryable{TSource}, Expression{Func{TSource, TTarget}})"/> apply to both entity types.
     /// </remarks>
     /// <exception cref="NotSupportedException">The provider is not SQL Server, or a selector or entity type is not supported.</exception>
     public static int InsertFromQuery<TSource, TTarget, TOutput>(

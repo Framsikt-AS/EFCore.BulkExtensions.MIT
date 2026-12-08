@@ -2,6 +2,7 @@ using EFCore.BulkExtensions.SqlAdapters;
 using EFCore.BulkExtensions.Tests.BulkInsertOrUpdate;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -134,6 +135,28 @@ public class InsertFromQueryTests : IClassFixture<InsertFromQueryTests.DatabaseF
         var totals = await db.QueryTotals.AsNoTracking().ToListAsync();
         Assert.Equal(expected.Select(a => ("copy of " + a.Description, a.Amount * 2)).OrderBy(a => a), totals.Select(a => (a.Description, a.Amount)).OrderBy(a => a));
         Assert.All(totals, a => Assert.Equal((new DateTime(2026, 11, 11), 77, "imported", ReaderStatus.Active), (a.Updated, a.UpdatedBy, a.Note, a.Status)));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Recompile_EndsTheInsertWithTheHint_OnlyWhenAsked(bool recompile, bool isAsync)
+    {
+        var commands = new TestDbCommandInterceptor();
+        using var db = await CreateContextAsync(commands);
+        var details = await SeedDetailsAsync(db);
+        var groups = GroupDetails(db, details.Select(a => a.Id).ToList());
+        var expected = await groups.CountAsync();
+        var options = new InsertFromQueryOptions { Recompile = recompile };
+
+        int inserted = isAsync ? await groups.InsertFromQueryAsync(ToTotal(TenantId), options, CancellationToken.None) : groups.InsertFromQuery(ToTotal(TenantId), options);
+
+        Assert.Equal(expected, inserted);
+        var insert = Assert.Single(commands.ExecutedNonQueryCommands, a => a.Sql.Contains("__InsertFromQuery_source")).Sql;
+        Assert.Equal(recompile, insert.Contains($"OPTION (RECOMPILE);{Environment.NewLine}SET "));
+        Assert.Equal(recompile, insert.Contains("RECOMPILE"));
     }
 
     [Fact]
@@ -376,10 +399,10 @@ public class InsertFromQueryTests : IClassFixture<InsertFromQueryTests.DatabaseF
 
     private static QueryTotal NewTotal(string accountCode) => new() { AccountCode = accountCode };
 
-    private async Task<InsertPerformanceContext> CreateContextAsync()
+    private async Task<InsertPerformanceContext> CreateContextAsync(params IInterceptor[] interceptors)
     {
         _dbFixture.GetDb(DbServerType.SQLServer).Dispose(); // creates the database once
-        var db = new InsertPerformanceContext(ContextUtil.GetOptions<InsertPerformanceContext>(DbServerType.SQLServer, databaseName: nameof(InsertFromQueryTests)));
+        var db = new InsertPerformanceContext(ContextUtil.GetOptions<InsertPerformanceContext>(DbServerType.SQLServer, interceptors, databaseName: nameof(InsertFromQueryTests)));
         await Task.CompletedTask;
         return db;
     }

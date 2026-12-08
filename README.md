@@ -135,6 +135,9 @@ int inserted = context.Details
 - The selector must be an object initializer of the target entity. Only the assigned properties are inserted; the others get their column's default.
   Table and column names come from the target's mapping.
 - It returns the number of rows inserted, runs in the context's current transaction and uses the context's command timeout.
+- `InsertFromQuery(selector, new InsertFromQueryOptions { Recompile = true })` ends the `INSERT` with `OPTION (RECOMPILE)`, so SQL Server plans it
+  for this call's values instead of reusing the plan it cached for an earlier call with the same SQL. It suits a query whose row counts vary widely
+  between calls, such as one per tenant, where a plan cached for a small call can run far longer on a large one; the price is a compile on every call.
 - Values that come from the query must translate to SQL entirely; otherwise it throws `NotSupportedException` instead of evaluating them on the client.
   Grouping and comparisons use the database's collation, as the query would.
 - The identity, computed and row version columns cannot be assigned. Properties with a value converter (enums too) can only be assigned values

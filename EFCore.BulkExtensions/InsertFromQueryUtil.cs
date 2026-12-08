@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore.Query;
 namespace EFCore.BulkExtensions;
 
 /// <summary>
-/// Builds the <c>INSERT INTO ... SELECT</c> of <see cref="IQueryableBatchExtensions.InsertFromQuery{TSource, TTarget}"/>.
+/// Builds the <c>INSERT INTO ... SELECT</c> of <see cref="IQueryableBatchExtensions.InsertFromQuery{TSource, TTarget}(IQueryable{TSource}, Expression{Func{TSource, TTarget}}, InsertFromQueryOptions)"/>.
 /// </summary>
 /// <remarks>
 /// The selector's member assignments that do not depend on the query's rows (constants, captured variables) are evaluated once
@@ -32,7 +32,8 @@ internal static class InsertFromQueryUtil
 
     internal static (DbContext Context, string Sql, List<object> Parameters, DbParameter RowCount) GetSqlInsert<TSource, TTarget>(
         IQueryable<TSource> source,
-        Expression<Func<TSource, TTarget>> selector
+        Expression<Func<TSource, TTarget>> selector,
+        InsertFromQueryOptions options
     )
         where TTarget : class
     {
@@ -121,7 +122,7 @@ internal static class InsertFromQueryUtil
                   + $"SELECT {string.Join(", ", selectValues)}" + Environment.NewLine
                   + "FROM (" + Environment.NewLine
                   + querySql + Environment.NewLine
-                  + $") AS {Delimit(SourceAlias)};" + Environment.NewLine
+                  + $") AS {Delimit(SourceAlias)}" + (options.Recompile ? " OPTION (RECOMPILE)" : "") + ";" + Environment.NewLine
                   + $"SET {RowCountParameterName} = @@ROWCOUNT;";
 
         // ExecuteSqlRaw formats the SQL with string.Format
