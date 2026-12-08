@@ -41,6 +41,8 @@ internal static class InsertFromQueryUtil
             throw new ArgumentNullException(nameof(source));
         if (selector == null)
             throw new ArgumentNullException(nameof(selector));
+        if (options == null)
+            throw new ArgumentNullException(nameof(options));
 
         if (source.Provider is not IAsyncQueryProvider)
             throw new ArgumentException("The source must be an Entity Framework Core query.", nameof(source));

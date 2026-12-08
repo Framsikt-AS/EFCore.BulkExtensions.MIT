@@ -159,6 +159,33 @@ public class InsertFromQueryTests : IClassFixture<InsertFromQueryTests.DatabaseF
         Assert.Equal(recompile, insert.Contains("RECOMPILE"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithoutOptions_SendsNoHint(bool isAsync)
+    {
+        var commands = new TestDbCommandInterceptor();
+        using var db = await CreateContextAsync(commands);
+        var details = await SeedDetailsAsync(db);
+        var groups = GroupDetails(db, details.Select(a => a.Id).ToList());
+
+        _ = isAsync ? await groups.InsertFromQueryAsync(ToTotal(TenantId), CancellationToken.None) : groups.InsertFromQuery(ToTotal(TenantId));
+
+        var insert = Assert.Single(commands.ExecutedNonQueryCommands, a => a.Sql.Contains("__InsertFromQuery_source")).Sql;
+        Assert.DoesNotContain("RECOMPILE", insert);
+    }
+
+    [Fact]
+    public async Task NullOptions_ThrowsArgumentNullException()
+    {
+        using var db = await CreateContextAsync();
+        var groups = GroupDetails(db, [1L]);
+
+        var exception = await Assert.ThrowsAsync<ArgumentNullException>(() => groups.InsertFromQueryAsync(ToTotal(TenantId), null!, CancellationToken.None));
+
+        Assert.Equal("options", exception.ParamName);
+    }
+
     [Fact]
     public async Task OuterTransaction_RolledBack_LeavesNoRows()
     {
