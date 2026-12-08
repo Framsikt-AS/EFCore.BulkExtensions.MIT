@@ -169,7 +169,8 @@ public class InsertFromQueryTests : IClassFixture<InsertFromQueryTests.DatabaseF
         var details = await SeedDetailsAsync(db);
         var groups = GroupDetails(db, details.Select(a => a.Id).ToList());
 
-        _ = isAsync ? await groups.InsertFromQueryAsync(ToTotal(TenantId), CancellationToken.None) : groups.InsertFromQuery(ToTotal(TenantId));
+        // A positional default binds to the CancellationToken overload, as it did before the options overload existed.
+        _ = isAsync ? await groups.InsertFromQueryAsync(ToTotal(TenantId), default) : groups.InsertFromQuery(ToTotal(TenantId));
 
         var insert = Assert.Single(commands.ExecutedNonQueryCommands, a => a.Sql.Contains("__InsertFromQuery_source")).Sql;
         Assert.DoesNotContain("RECOMPILE", insert);
